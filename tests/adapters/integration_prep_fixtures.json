@@ -1,0 +1,137 @@
+{
+  "schema_version": 1,
+  "catalog_state": "ACTIVE_SYNTHETIC_INTEGRATION_TEST_DATA",
+  "synthetic_only": true,
+  "source_contract": {
+    "accepted_a2_commit": "d20ada96deb5e56c8c044093695922f9e28dee16",
+    "a3_a4_commit": "4002ce1deca42ac315d624dccb5f53e6e94de25a",
+    "interface_document": "docs/adapter-contract.md",
+    "integration_module": "adapters/ledger_integration.py",
+    "test_module": "tests/adapters/test_ledger_integration.py"
+  },
+  "fixture_construction": "Each task object uses the top-level shared_sources array as its sources; scope.source_ids determines what the adapter may expose.",
+  "evidence_ref_rule": "synthetic://review-receipts/{ReviewReceipt.receipt_digest}; the ledger receives only this reference, not source text or the owner capability.",
+  "owner_capability_note": "No owner token or credential is stored here. Eventual owner-decision tests use an in-memory synthetic value only after the adapter returns, never in a ReviewTask, persisted adapter file, worker envelope, or adapter call.",
+  "shared_sources": [
+    {
+      "source_id": "doc:review-brief",
+      "kind": "sample_document",
+      "text": "Fictional sample: compare clarity and reproducibility in a toy project. No real project facts."
+    },
+    {
+      "source_id": "repo:unshared-marker.txt",
+      "kind": "sample_repo_file",
+      "text": "SYNTHETIC UN-SHARED MARKER: outside the task grant; never include in review evidence."
+    }
+  ],
+  "cases": [
+    {
+      "case_id": "successful-review-awaits-owner",
+      "covers": ["completed adapter result", "owner approval", "no auto-DONE", "owner token isolation"],
+      "task": {
+        "task_id": "syn-b-success-001",
+        "goal": "Review the fictional sample for clarity and reproducibility.",
+        "scope": {"explicitly_granted": true, "source_ids": ["doc:review-brief"]}
+      },
+      "expected_adapter_result": {"status": "COMPLETED", "evidence_ids": ["doc:review-brief"]},
+      "expected_ledger_state_before_owner": "NEEDS_OWNER_APPROVAL",
+      "expected_ledger_state_after_owner": "DONE"
+    },
+    {
+      "case_id": "missing-approval-evidence",
+      "covers": ["missing evidence"],
+      "task": {
+        "task_id": "syn-b-missing-evidence-001",
+        "goal": "Review the fictional sample for clarity and reproducibility.",
+        "scope": {"explicitly_granted": true, "source_ids": ["doc:review-brief"]}
+      },
+      "expected_ledger_state_after_refusal": "IN_PROGRESS",
+      "expected_receipt_change_after_refusal": false
+    },
+    {
+      "case_id": "mismatched-owner-evidence",
+      "covers": ["mismatched evidence"],
+      "task": {
+        "task_id": "syn-b-mismatch-evidence-001",
+        "goal": "Review the fictional sample for clarity and reproducibility.",
+        "scope": {"explicitly_granted": true, "source_ids": ["doc:review-brief"]}
+      },
+      "owner_decision_evidence_ref": "synthetic://not-the-adapter-receipt/SYN-B-MISMATCH-001",
+      "expected_ledger_state_after_refusal": "NEEDS_OWNER_APPROVAL",
+      "expected_receipt_change_after_refusal": false
+    },
+    {
+      "case_id": "owner-rejects-review",
+      "covers": ["rejected owner decision", "reason recorded", "not DONE"],
+      "task": {
+        "task_id": "syn-b-reject-001",
+        "goal": "Review the fictional sample for clarity and reproducibility.",
+        "scope": {"explicitly_granted": true, "source_ids": ["doc:review-brief"]}
+      },
+      "reason": "synthetic owner rejected: cited source was insufficient",
+      "expected_ledger_state": "BLOCKED"
+    },
+    {
+      "case_id": "blocked-review-records-cause",
+      "covers": ["adapter block", "actual BLOCKED cause", "no dispatch"],
+      "task": {
+        "task_id": "syn-b-blocked-001",
+        "goal": "Review the fictional sample for clarity and reproducibility.",
+        "scope": {"explicitly_granted": false, "source_ids": []}
+      },
+      "expected_adapter_result": {"status": "BLOCKED", "block_reason": "permission_denied", "evidence_ids": []},
+      "expected_ledger_state": "BLOCKED"
+    },
+    {
+      "case_id": "identical-replay",
+      "covers": ["repeated submission", "no duplicate work or dispatch"],
+      "task": {
+        "task_id": "syn-b-replay-001",
+        "goal": "Review the fictional sample for clarity and reproducibility.",
+        "scope": {"explicitly_granted": true, "source_ids": ["doc:review-brief"]}
+      },
+      "attempts": 2,
+      "expected_ledger_items": 1,
+      "expected_worker_calls": 1
+    },
+    {
+      "case_id": "conflicting-retry",
+      "covers": ["conflicting submission", "changed task under existing ID/key"],
+      "first_task": {
+        "task_id": "syn-b-conflict-001",
+        "goal": "Review the fictional sample for clarity.",
+        "scope": {"explicitly_granted": true, "source_ids": ["doc:review-brief"]}
+      },
+      "retry_task": {
+        "task_id": "syn-b-conflict-001",
+        "goal": "Changed synthetic goal: review only reproducibility.",
+        "scope": {"explicitly_granted": true, "source_ids": ["doc:review-brief"]}
+      },
+      "expected_ledger_items": 1,
+      "expected_second_worker_calls": 0
+    },
+    {
+      "case_id": "restart-recovery",
+      "covers": ["persisted adapter receipt", "ledger reopen", "no duplicate dispatch"],
+      "task": {
+        "task_id": "syn-b-restart-001",
+        "goal": "Review the fictional sample for clarity and reproducibility.",
+        "scope": {"explicitly_granted": true, "source_ids": ["doc:review-brief"]}
+      },
+      "expected_recovery": "Replay the persisted adapter receipt after process/ledger restart, bind the same evidence_ref, and do not call the worker again."
+    },
+    {
+      "case_id": "incomplete-folder-recovery",
+      "covers": ["incomplete persisted adapter request", "fail closed", "no redispatch"],
+      "task": {
+        "task_id": "syn-b-incomplete-001",
+        "goal": "Review the fictional sample for clarity and reproducibility.",
+        "scope": {"explicitly_granted": true, "source_ids": ["doc:review-brief"]}
+      },
+      "expected_adapter_block_reason": "replay_incomplete",
+      "expected_ledger_state": "BLOCKED",
+      "expected_worker_calls": 0
+    }
+  ]
+}
+
