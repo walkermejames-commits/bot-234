@@ -10,8 +10,8 @@ Usage:
     python -m one.shell --db one.db list
     python -m one.shell --db one.db show <item-id>
     python -m one.shell --db one.db claim <item-id> --actor three
-    python -m one.shell --db one.db approve-request <item-id> --actor three
-    python -m one.shell --db one.db accept <item-id> --actor james --evidence report.md
+    python -m one.shell --db one.db approve-request <item-id> --actor three --evidence report.md
+    ONE_OWNER_TOKEN=... python -m one.shell --db one.db accept <item-id> --evidence report.md
     python -m one.shell --db one.db block <item-id> --actor three --cause "timeout"
     python -m one.shell --db one.db cancel <item-id> --actor james
 """
@@ -19,6 +19,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 
 from .ledger import Ledger, LedgerError, State, WorkItem
@@ -55,7 +56,7 @@ def main(argv: list[str] | None = None) -> int:
             sp.add_argument("--cause", required=True)
 
     args = p.parse_args(argv)
-    ledger = Ledger(args.db)
+    ledger = Ledger(args.db, owner_token=os.environ.get("ONE_OWNER_TOKEN"))
     try:
         if args.cmd == "create":
             item = ledger.create_item(args.title, args.actor, args.key)
@@ -74,7 +75,8 @@ def main(argv: list[str] | None = None) -> int:
         elif args.cmd == "accept":
             print(_show(ledger, ledger.transition(
                 args.item_id, State.DONE, args.actor,
-                evidence_ref=args.evidence, owner_approved=True)))
+                evidence_ref=args.evidence,
+                owner_token=os.environ.get("ONE_OWNER_TOKEN"))))
         elif args.cmd == "block":
             print(_show(ledger, ledger.transition(
                 args.item_id, State.BLOCKED, args.actor, detail=args.cause)))

@@ -103,13 +103,20 @@ BEGIN SELECT RAISE(ABORT, 'receipts are append-only'); END;
 class Ledger:
     """One local coordinator's ledger. `path` may be ':memory:' for tests.
 
-    `owner` is the trusted owner principal: only the owner can accept
-    work as DONE, and only against the exact evidence submitted for
-    approval. A worker-supplied approval flag is never sufficient.
+    Trust boundary: `owner` is only a label. Owner authority is the
+    `owner_token` capability, held by the owner's decision path and
+    never given to workers. Accepting work as DONE requires presenting
+    that token plus the exact evidence submitted for approval; a
+    caller-provided actor label or approval flag is never sufficient.
+    In this synthetic slice the token is explicit fixture identity;
+    a real deployment must source it from the owner's authenticated
+    session, outside worker-accessible code paths.
     """
 
-    def __init__(self, path: str = ":memory:", owner: str = "james") -> None:
+    def __init__(self, path: str = ":memory:", owner: str = "james",
+                 owner_token: str | None = None) -> None:
         self.owner = owner
+        self._owner_token = owner_token
         self._db = sqlite3.connect(path)
         self._db.row_factory = sqlite3.Row
         self._db.executescript(_SCHEMA)
@@ -214,16 +221,27 @@ class Ledger:
         detail: str = "",
         evidence_ref: str | None = None,
         owner_approved: bool = False,
+        owner_token: str | None = None,
     ) -> WorkItem:
         """Move an item through the state machine, recording a receipt.
 
-        DONE additionally requires: the actor is the trusted owner, an
-        evidence reference, and that evidence exactly matches the
-        evidence submitted when approval was requested for this item.
-        `owner_approved` is accepted for compatibility but never trusted:
-        a worker cannot approve its own work by setting a flag.
-        BLOCKED requires the actual cause in `detail`.
+        DONE additionally requires the owner capability token and an
+        evidence reference exactly matching the evidence submitted when
+        approval was requested. `actor` labels and `owner_approved`
+        flags are never trusted. The evidence/state check and the state
+        update run in one immediate transaction, so approval cannot
+        race a state or evidence change. BLOCKED requires the cause.
         """
+        self._db.execute("BEGIN IMMEDIATE")
+        try:
+            return self._transition_locked(item_id, to, actor, detail,
+                                           evidence_ref, owner_token)
+        except Exception:
+            self._db.rollback()
+            raise
+
+    def _transition_locked(self, item_id, to, actor, detail,
+                           evidence_ref, owner_token) -> WorkItem:
         item = self.get_item(item_id)
         if to not in TRANSITIONS[item.state]:
             raise LedgerError(
@@ -235,9 +253,10 @@ class Ledger:
                 "the owner will decide on"
             )
         if to is State.DONE:
-            if actor != self.owner:
+            if not self._owner_token or owner_token != self._owner_token:
                 raise LedgerError(
-                    f"only the owner ({self.owner}) can accept work as DONE"
+                    "DONE requires the owner capability token; an actor "
+                    "label is not owner authority"
                 )
             if not evidence_ref:
                 raise LedgerError("DONE requires an evidence reference")

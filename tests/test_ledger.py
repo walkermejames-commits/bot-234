@@ -15,7 +15,7 @@ from one.ledger import Ledger, LedgerError, State  # noqa: E402
 
 class LedgerTest(unittest.TestCase):
     def setUp(self):
-        self.ledger = Ledger(":memory:")
+        self.ledger = Ledger(":memory:", owner_token="owner-secret")
 
     def tearDown(self):
         self.ledger.close()
@@ -31,7 +31,7 @@ class LedgerTest(unittest.TestCase):
             evidence_ref="reports/review.md")
         item = self.ledger.transition(
             item.id, State.DONE, actor="james",
-            evidence_ref="reports/review.md", owner_approved=True)
+            evidence_ref="reports/review.md", owner_token="owner-secret")
         self.assertEqual(item.state, State.DONE)
         actions = [r.action for r in self.ledger.receipts(item.id)]
         self.assertIn("owner_approval", actions)
@@ -135,11 +135,24 @@ class LedgerTest(unittest.TestCase):
                                     idempotency_key="req-2")
         self.assertEqual(len(self.ledger.list_items()), 1)
 
+    def test_actor_label_james_without_token_cannot_accept(self):
+        item = self._item_in_progress()
+        self.ledger.transition(item.id, State.NEEDS_OWNER_APPROVAL,
+                               actor="three", evidence_ref="reports/review.md")
+        with self.assertRaises(LedgerError):
+            self.ledger.transition(item.id, State.DONE, actor="james",
+                                   evidence_ref="reports/review.md",
+                                   owner_approved=True)
+        with self.assertRaises(LedgerError):
+            self.ledger.transition(item.id, State.DONE, actor="james",
+                                   evidence_ref="reports/review.md",
+                                   owner_token="wrong-token")
+
     def test_restart_resumes_without_duplicate_completion(self):
         import tempfile, os
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "one.db")
-            first = Ledger(path)
+            first = Ledger(path, owner_token="owner-secret")
             item = first.create_item("Survive restart", actor="james",
                                      idempotency_key="req-9")
             first.claim(item.id, actor="three")

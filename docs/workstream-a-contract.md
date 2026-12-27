@@ -23,11 +23,14 @@ Bot Landscape handoff document before depending on it.
 
 ## Invariants Four's scenario can rely on
 
-1. `DONE` is refused unless the actor is the trusted owner principal
-   (`Ledger(owner=...)`, default `james`) deciding on the exact
-   evidence submitted with the approval request for that item.
-   Requesting approval requires that evidence reference. A
-   worker-supplied approval flag is never trusted. No false DONE.
+1. Trust boundary: actor labels are not authority. `DONE` requires
+   the owner capability token (`Ledger(owner_token=...)`, CLI:
+   `ONE_OWNER_TOKEN` env, held only by the owner's decision path,
+   never given to workers) plus the exact evidence submitted with
+   the approval request. Evidence/state check and update are one
+   immediate transaction. Synthetic fixture identity is explicit;
+   production must source the token from the owner's authenticated
+   session outside worker-accessible paths. No false DONE.
 2. `BLOCKED` is refused without the actual cause.
 3. Receipts are append-only, enforced by SQLite triggers; they store
    actor, action, concise detail and evidence references only.
