@@ -23,13 +23,17 @@ Bot Landscape handoff document before depending on it.
 
 ## Invariants Four's scenario can rely on
 
-1. `DONE` is refused without both an evidence reference and recorded
-   owner approval. There is no false DONE.
+1. `DONE` is refused unless the actor is the trusted owner principal
+   (`Ledger(owner=...)`, default `james`) deciding on the exact
+   evidence submitted with the approval request for that item.
+   Requesting approval requires that evidence reference. A
+   worker-supplied approval flag is never trusted. No false DONE.
 2. `BLOCKED` is refused without the actual cause.
 3. Receipts are append-only, enforced by SQLite triggers; they store
    actor, action, concise detail and evidence references only.
-4. Duplicate creation with the same idempotency key does not duplicate
-   work, including across restarts.
+4. Duplicate creation with the same idempotency key and same goal
+   does not duplicate work, including across restarts; the same key
+   with a conflicting goal is rejected.
 5. No network, model calls, credentials or private memory in the core.
 
 ## Shell (`src/one/shell.py`)

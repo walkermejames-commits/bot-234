@@ -27,7 +27,8 @@ class LedgerTest(unittest.TestCase):
     def test_happy_path_to_done_with_evidence_and_approval(self):
         item = self._item_in_progress()
         item = self.ledger.transition(
-            item.id, State.NEEDS_OWNER_APPROVAL, actor="three")
+            item.id, State.NEEDS_OWNER_APPROVAL, actor="three",
+            evidence_ref="reports/review.md")
         item = self.ledger.transition(
             item.id, State.DONE, actor="james",
             evidence_ref="reports/review.md", owner_approved=True)
@@ -37,7 +38,8 @@ class LedgerTest(unittest.TestCase):
 
     def test_done_refused_without_evidence(self):
         item = self._item_in_progress()
-        self.ledger.transition(item.id, State.NEEDS_OWNER_APPROVAL, actor="three")
+        self.ledger.transition(item.id, State.NEEDS_OWNER_APPROVAL, actor="three",
+            evidence_ref="reports/review.md")
         with self.assertRaises(LedgerError):
             self.ledger.transition(item.id, State.DONE, actor="james",
                                    owner_approved=True)
@@ -46,7 +48,8 @@ class LedgerTest(unittest.TestCase):
 
     def test_done_refused_without_owner_approval(self):
         item = self._item_in_progress()
-        self.ledger.transition(item.id, State.NEEDS_OWNER_APPROVAL, actor="three")
+        self.ledger.transition(item.id, State.NEEDS_OWNER_APPROVAL, actor="three",
+            evidence_ref="reports/review.md")
         with self.assertRaises(LedgerError):
             self.ledger.transition(item.id, State.DONE, actor="three",
                                    evidence_ref="reports/review.md")
@@ -99,6 +102,38 @@ class LedgerTest(unittest.TestCase):
             self.ledger._db.execute(
                 "DELETE FROM receipts WHERE item_id = ?", (item.id,))
         self.ledger._db.rollback()
+
+    def test_worker_cannot_self_approve_with_flag(self):
+        item = self._item_in_progress()
+        self.ledger.transition(item.id, State.NEEDS_OWNER_APPROVAL,
+                               actor="three", evidence_ref="reports/review.md")
+        with self.assertRaises(LedgerError):
+            self.ledger.transition(item.id, State.DONE, actor="three",
+                                   evidence_ref="reports/review.md",
+                                   owner_approved=True)
+
+    def test_done_rejected_when_evidence_differs_from_submitted(self):
+        item = self._item_in_progress()
+        self.ledger.transition(item.id, State.NEEDS_OWNER_APPROVAL,
+                               actor="three", evidence_ref="reports/review.md")
+        with self.assertRaises(LedgerError):
+            self.ledger.transition(item.id, State.DONE, actor="james",
+                                   evidence_ref="reports/other.md",
+                                   owner_approved=True)
+
+    def test_approval_request_requires_evidence(self):
+        item = self._item_in_progress()
+        with self.assertRaises(LedgerError):
+            self.ledger.transition(item.id, State.NEEDS_OWNER_APPROVAL,
+                                   actor="three")
+
+    def test_idempotency_key_conflicting_goal_rejected(self):
+        self.ledger.create_item("Original goal", actor="james",
+                                idempotency_key="req-2")
+        with self.assertRaises(LedgerError):
+            self.ledger.create_item("Different goal", actor="james",
+                                    idempotency_key="req-2")
+        self.assertEqual(len(self.ledger.list_items()), 1)
 
     def test_restart_resumes_without_duplicate_completion(self):
         import tempfile, os

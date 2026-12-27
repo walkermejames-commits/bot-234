@@ -101,9 +101,15 @@ BEGIN SELECT RAISE(ABORT, 'receipts are append-only'); END;
 
 
 class Ledger:
-    """One local coordinator's ledger. `path` may be ':memory:' for tests."""
+    """One local coordinator's ledger. `path` may be ':memory:' for tests.
 
-    def __init__(self, path: str = ":memory:") -> None:
+    `owner` is the trusted owner principal: only the owner can accept
+    work as DONE, and only against the exact evidence submitted for
+    approval. A worker-supplied approval flag is never sufficient.
+    """
+
+    def __init__(self, path: str = ":memory:", owner: str = "james") -> None:
+        self.owner = owner
         self._db = sqlite3.connect(path)
         self._db.row_factory = sqlite3.Row
         self._db.executescript(_SCHEMA)
@@ -140,7 +146,13 @@ class Ledger:
                 "SELECT * FROM work_items WHERE idempotency_key = ?",
                 (idempotency_key,),
             ).fetchone()
-            return self._to_item(row)
+            existing = self._to_item(row)
+            if existing.title != title:
+                raise LedgerError(
+                    "idempotency key already used for a different goal: "
+                    f"{existing.title!r} != {title!r}"
+                )
+            return existing
         return self.get_item(item_id)
 
     # -- reads ---------------------------------------------------------
@@ -205,19 +217,40 @@ class Ledger:
     ) -> WorkItem:
         """Move an item through the state machine, recording a receipt.
 
-        DONE additionally requires an evidence reference and explicit
-        owner approval; BLOCKED requires the actual cause in `detail`.
+        DONE additionally requires: the actor is the trusted owner, an
+        evidence reference, and that evidence exactly matches the
+        evidence submitted when approval was requested for this item.
+        `owner_approved` is accepted for compatibility but never trusted:
+        a worker cannot approve its own work by setting a flag.
+        BLOCKED requires the actual cause in `detail`.
         """
         item = self.get_item(item_id)
         if to not in TRANSITIONS[item.state]:
             raise LedgerError(
                 f"invalid transition {item.state.value} -> {to.value}"
             )
+        if to is State.NEEDS_OWNER_APPROVAL and not evidence_ref:
+            raise LedgerError(
+                "requesting owner approval requires the evidence reference "
+                "the owner will decide on"
+            )
         if to is State.DONE:
+            if actor != self.owner:
+                raise LedgerError(
+                    f"only the owner ({self.owner}) can accept work as DONE"
+                )
             if not evidence_ref:
                 raise LedgerError("DONE requires an evidence reference")
-            if not owner_approved:
-                raise LedgerError("DONE requires recorded owner approval")
+            submitted = self._submitted_evidence(item_id)
+            if submitted is None:
+                raise LedgerError(
+                    "no evidence was submitted for approval on this item"
+                )
+            if evidence_ref != submitted:
+                raise LedgerError(
+                    "evidence does not match the evidence submitted for "
+                    f"approval: {evidence_ref!r} != {submitted!r}"
+                )
         if to is State.BLOCKED and not detail.strip():
             raise LedgerError("BLOCKED requires the actual cause")
         with self._db:
@@ -238,6 +271,16 @@ class Ledger:
         return self.get_item(item_id)
 
     # -- internals -----------------------------------------------------
+    def _submitted_evidence(self, item_id: str) -> str | None:
+        """Evidence bound to the latest approval request for this item."""
+        row = self._db.execute(
+            "SELECT evidence_ref FROM receipts WHERE item_id = ? "
+            "AND action = ? ORDER BY id DESC LIMIT 1",
+            (item_id, f"transition:{State.IN_PROGRESS.value}->"
+                      f"{State.NEEDS_OWNER_APPROVAL.value}"),
+        ).fetchone()
+        return row["evidence_ref"] if row else None
+
     def _receipt(self, item_id, actor, action, detail, evidence_ref=None):
         self._db.execute(
             "INSERT INTO receipts (item_id, actor, action, detail, "

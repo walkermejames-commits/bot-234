@@ -47,6 +47,8 @@ def main(argv: list[str] | None = None) -> int:
     for name in ("show", "claim", "approve-request", "accept", "block", "cancel"):
         sp = sub.add_parser(name); sp.add_argument("item_id")
         sp.add_argument("--actor", default="james")
+        if name == "approve-request":
+            sp.add_argument("--evidence", required=True)
         if name == "accept":
             sp.add_argument("--evidence", required=True)
         if name == "block":
@@ -67,7 +69,8 @@ def main(argv: list[str] | None = None) -> int:
             print(_show(ledger, ledger.claim(args.item_id, args.actor)))
         elif args.cmd == "approve-request":
             print(_show(ledger, ledger.transition(
-                args.item_id, State.NEEDS_OWNER_APPROVAL, args.actor)))
+                args.item_id, State.NEEDS_OWNER_APPROVAL, args.actor,
+                evidence_ref=args.evidence)))
         elif args.cmd == "accept":
             print(_show(ledger, ledger.transition(
                 args.item_id, State.DONE, args.actor,
