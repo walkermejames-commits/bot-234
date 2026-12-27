@@ -6,6 +6,8 @@ from one.integration import run_synthetic_review, owner_decide, SYNTHETIC_EVIDEN
 class IntegrationTest(unittest.TestCase):
     def setUp(self):
         self.ledger = Ledger(":memory:", owner_token="owner-secret")
+    def tearDown(self):
+        self.ledger.close()
     def test_successful_approval(self):
         item = run_synthetic_review(self.ledger)
         item = owner_decide(self.ledger, item.id, approve=True,
@@ -13,7 +15,8 @@ class IntegrationTest(unittest.TestCase):
         self.assertEqual(item.state, State.DONE)
     def test_rejected_approval(self):
         item = run_synthetic_review(self.ledger)
-        item = owner_decide(self.ledger, item.id, approve=False)
+        item = owner_decide(self.ledger, item.id, approve=False,
+                            owner_token="owner-secret")
         self.assertEqual(item.state, State.BLOCKED)
     def test_missing_or_mismatched_evidence_refused(self):
         item = run_synthetic_review(self.ledger)
@@ -21,6 +24,19 @@ class IntegrationTest(unittest.TestCase):
             owner_decide(self.ledger, item.id, approve=True,
                          evidence_ref="synthetic://other.md",
                          owner_token="owner-secret")
+    def test_rejection_requires_owner_token_and_evidence(self):
+        item = run_synthetic_review(self.ledger)
+        with self.assertRaises(LedgerError):
+            owner_decide(self.ledger, item.id, approve=False)
+        with self.assertRaises(LedgerError):
+            owner_decide(self.ledger, item.id, approve=False,
+                         evidence_ref="synthetic://other.md",
+                         owner_token="owner-secret")
+    def test_worker_blocking_remains_separate(self):
+        item = run_synthetic_review(self.ledger)
+        item = self.ledger.transition(item.id, State.BLOCKED, actor="four",
+                                      detail="adapter timeout")
+        self.assertEqual(item.state, State.BLOCKED)
     def test_worker_cannot_decide(self):
         item = run_synthetic_review(self.ledger)
         with self.assertRaises(LedgerError):

@@ -272,6 +272,17 @@ class Ledger:
                 )
         if to is State.BLOCKED and not detail.strip():
             raise LedgerError("BLOCKED requires the actual cause")
+        if to is State.BLOCKED and detail.startswith("owner rejected"):
+            # Owner rejection is a trusted-owner decision: same token and
+            # evidence binding as approval. Ordinary worker blocking
+            # (any other cause) stays separate and needs no token.
+            if not self._owner_token or owner_token != self._owner_token:
+                raise LedgerError(
+                    "owner rejection requires the owner capability token")
+            submitted = self._submitted_evidence(item_id)
+            if not evidence_ref or evidence_ref != submitted:
+                raise LedgerError(
+                    "owner rejection evidence must match submitted evidence")
         with self._db:
             cur = self._db.execute(
                 "UPDATE work_items SET state = ?, updated_at = ? "

@@ -30,4 +30,6 @@ def owner_decide(ledger: Ledger, item_id: str, *, approve: bool,
                                  evidence_ref=evidence_ref,
                                  owner_token=owner_token)
     return ledger.transition(item_id, State.BLOCKED, actor="james",
-                             detail="owner rejected synthetic review")
+                             detail="owner rejected synthetic review",
+                             evidence_ref=evidence_ref,
+                             owner_token=owner_token)
