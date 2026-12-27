@@ -148,6 +148,28 @@ class LedgerTest(unittest.TestCase):
                                    evidence_ref="reports/review.md",
                                    owner_token="wrong-token")
 
+    def test_state_change_between_submission_and_decision_blocks_done(self):
+        item = self._item_in_progress()
+        self.ledger.transition(item.id, State.NEEDS_OWNER_APPROVAL,
+                               actor="three", evidence_ref="reports/review.md")
+        self.ledger.transition(item.id, State.CANCELLED, actor="james")
+        with self.assertRaises(LedgerError):
+            self.ledger.transition(item.id, State.DONE, actor="james",
+                                   evidence_ref="reports/review.md",
+                                   owner_token="owner-secret")
+        self.assertEqual(self.ledger.get_item(item.id).state, State.CANCELLED)
+
+    def test_block_between_submission_and_decision_blocks_done(self):
+        item = self._item_in_progress()
+        self.ledger.transition(item.id, State.NEEDS_OWNER_APPROVAL,
+                               actor="three", evidence_ref="reports/review.md")
+        self.ledger.transition(item.id, State.BLOCKED, actor="three",
+                               detail="evidence withdrawn")
+        with self.assertRaises(LedgerError):
+            self.ledger.transition(item.id, State.DONE, actor="james",
+                                   evidence_ref="reports/review.md",
+                                   owner_token="owner-secret")
+
     def test_restart_resumes_without_duplicate_completion(self):
         import tempfile, os
         with tempfile.TemporaryDirectory() as d:
